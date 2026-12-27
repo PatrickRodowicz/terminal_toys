@@ -56,6 +56,24 @@ AMBER = {
     'glow': (178, 92, 36),
 }
 
+# The plain screens. Green is on or normal, magenta is where things stand now.
+NAVY = {
+    'bg': (8, 27, 56),
+    'well': (18, 48, 84),
+    'grid': (40, 82, 124),
+    'line': (120, 178, 204),
+    'mid': (92, 146, 180),
+    'text': (166, 214, 230),
+    'white': (240, 252, 255),
+    'slab': (150, 200, 216),
+    'pale': (206, 238, 244),
+    'ink': (8, 28, 54),
+    'inkdim': (82, 122, 150),
+    'glow': (40, 110, 190),
+    'green': (58, 226, 96),
+    'magenta': (255, 74, 214),
+}
+
 
 class Theme:
     def __init__(self, gain=1.0, colours=None):

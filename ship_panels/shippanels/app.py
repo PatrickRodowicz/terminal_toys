@@ -8,25 +8,35 @@ import termios
 import time
 import tty
 
+from . import (drives, flight, gpu, heat, memory, network, overview, processor,
+               systems, targets)
 from .canvas import emit
-from .cream import console, station
-from .pages import meters, schematic, tables
+from .flat import Flat
 from .screen import MIN_H, MIN_W, Ease, Panel
 from .sensors import Sensors
-from .theme import AMBER, CREAM, Theme
+from .theme import AMBER, CREAM, NAVY, Theme
 
-# In F key order: layout, tag on the hull, colours.
-PAGES = ((None, '7C', None), (meters, '1F', None), (schematic, '7D', None),
-         (tables, '6A', None), (console, '6E', CREAM), (station, '7E', AMBER))
+# In key order: name, layout, tag on the hull, colours. The plain screens have
+# no hull.
+PAGES = (('OVERVIEW', overview.layout, '7C', None),
+         ('GPU', gpu.layout, '1F', None),
+         ('DRIVES', drives.layout, '7D', None),
+         ('NETWORK', network.layout, '6A', None),
+         ('CPU', processor.layout, '6E', CREAM),
+         ('MEMORY', memory.layout, '7E', AMBER),
+         ('HEAT', heat.layout, '3F', None),
+         ('SYSTEMS', systems.layout, None, NAVY),
+         ('TARGETS', targets.layout, None, NAVY),
+         ('FLIGHT', flight.layout, None, NAVY))
 FPS = 20
 ENTER = '\x1b[?1049h\x1b[?25l\x1b[2J'
 LEAVE = '\x1b[0m\x1b[?25h\x1b[?1049l'
 FKEYS = {'\x1bOP': 1, '\x1bOQ': 2, '\x1bOR': 3, '\x1bOS': 4,
          '\x1b[11~': 1, '\x1b[12~': 2, '\x1b[13~': 3, '\x1b[14~': 4,
          '\x1b[15~': 5, '\x1b[17~': 6, '\x1b[18~': 7,
-         '\x1b[19~': 8}
-HELP = ('F1   main', 'F2   meters', 'F3   schematic', 'F4   tables',
-        'F5   console', 'F6   station', 'F7   brighter', 'F8   dimmer', '?    this',
+         '\x1b[19~': 8, '\x1b[20~': 9, '\x1b[21~': 10, '0': 10}
+HELP = tuple('F%-4d%s' % (i + 1, p[0]) for i, p in enumerate(PAGES)) + (
+        '+    brighter', '-    dimmer', '?    this',
         'Q    quit')
 GAINS = (0.55, 0.7, 0.85, 1.0, 1.15, 1.3)
 STAGGER, FLASH = 0.09, 0.35
@@ -51,7 +61,7 @@ class Show:
         self.E = Ease()
 
     def key(self, k, now):
-        n = FKEYS.get(k) or (int(k) if k in tuple('12345678') else 0)
+        n = FKEYS.get(k) or (int(k) if k in tuple('123456789') else 0)
         if n:
             self.pressed[n - 1] = now + 0.18
         if 1 <= n <= len(PAGES):
@@ -59,18 +69,20 @@ class Show:
             if self.size:
                 self.open()
             self.restart(now)
-        elif n in (7, 8):
-            step = 1 if n == 7 else -1
+        elif k in '+=-_':
+            step = 1 if k in '+=' else -1
             self.gain = max(0, min(len(GAINS) - 1, self.gain + step))
             self.lit = -1
         elif k == '?':
             self.help = not self.help
 
     def open(self):
-        layout, tag, self.colours = PAGES[self.page]
-        self.panel = Panel(*self.size, layout, tag)
-        self.panel.page = self.page
         self.lit = -1
+        _, layout, tag, self.colours = PAGES[self.page]
+        names = [p[0] for p in PAGES]
+        self.panel = (Panel(*self.size, layout, tag, names, self.page, self.S)
+                      if tag else
+                      Flat(*self.size, layout, names, self.page, self.S))
 
     def frame(self, W, H, now):
         if (W, H) != self.size:
