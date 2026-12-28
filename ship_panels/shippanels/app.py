@@ -193,3 +193,5 @@ def main():
         except OSError:
             pass
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        for e in list(sensors.errors.values()):
+            print(e, file=sys.stderr)

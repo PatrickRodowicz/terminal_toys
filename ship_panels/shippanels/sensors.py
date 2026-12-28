@@ -10,6 +10,7 @@ import re
 import subprocess
 import threading
 import time
+import traceback
 from collections import deque
 from glob import glob
 
@@ -88,6 +89,7 @@ class Sensors:
             p = os.path.realpath('/sys/block/' + d)
             self.kind[d] = ('USB' if '/usb' in p else
                             'NVME' if '/nvme' in p else 'SATA')
+        self.errors = {}        # the last from each reader
         self._cpuv = None
         self._cpu0 = self._io0 = self._t0 = self._vm0 = None
         self._ticks = {}
@@ -98,10 +100,10 @@ class Sensors:
         self.mounts = []
         for fn, dt in ((self._fast, FAST), (self._slow, SLOW),
                        (self._disks, 10), (self._health, 60),
-                       (self._wire, WIRE), (self._card, WIRE)):
+                       (self._wire, WIRE), (self._card, WIRE),
+                       (self._gpu, 10)):    # returns only if nvidia-smi ends
             threading.Thread(target=self._loop, args=(fn, dt),
                              daemon=True).start()
-        threading.Thread(target=self._gpu, daemon=True).start()
 
     def close(self):
         self.stop.set()
@@ -109,10 +111,14 @@ class Sensors:
             self._smi.terminate()
 
     def _loop(self, fn, dt):
-        if dt > SLOW:       # not run by __init__, since they may block
-            fn()
-        while not self.stop.wait(dt):
-            fn()
+        # those not run by __init__, since they may block, start at once
+        wait = 0 if dt > SLOW else dt
+        while not self.stop.wait(wait):
+            wait = dt
+            try:
+                fn()
+            except Exception:   # try again next time; shown on the way out
+                self.errors[fn.__name__] = traceback.format_exc()
 
     @staticmethod
     def _pairs(n):
@@ -520,7 +526,8 @@ class Sensors:
                           float(num['rtt']) if 'rtt' in num else None))
         self._ss0 = now, seen
         self.net_by = by
-        self.conns = sorted(conns, reverse=True)
+        # the busiest first; the reply time may be None, so is never compared
+        self.conns = sorted(conns, key=lambda c: c[:5], reverse=True)
 
     def _card(self):
         """The GPU by program, and what crosses its PCIe link."""
@@ -612,6 +619,8 @@ class Sensors:
                 'fan', 'clock', 'membus', 'enc', 'dec', 'gen', 'width',
                 'memclock', 'maxclock', 'spare', 'held', 'lanes',
                 'us_power', 'us_soft', 'us_heat', 'us_brake')
+        if self._smi:       # left over from a pass that failed
+            self._smi.terminate()
         try:
             self._smi = subprocess.Popen(
                 ['nvidia-smi', '--query-gpu=name,utilization.gpu,memory.used,'
